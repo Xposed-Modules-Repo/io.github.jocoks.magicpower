@@ -124,6 +124,11 @@ su -c 'kill -9 <pid>'
 >
 > 发布 APK 使用公用 debug 签名（CN=Android Debug），后续升级必须保持同一签名。
 
+## 下载
+
+- 本模块仓库的 Releases：<https://github.com/Xposed-Modules-Repo/io.github.jocoks.magicpower/releases>
+- 源码与主仓库：<https://github.com/Jocoks/MagicPower>
+
 ## 构建
 
 ```sh
