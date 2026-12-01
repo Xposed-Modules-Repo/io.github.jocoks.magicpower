@@ -27,6 +27,7 @@
 - 实时读取系统管家自己的 `smartpowerprovider` 数据，按天/按小时缓存；
 - **应用内发热自检页**：桌面图标打开即是诊断页面，检查逻辑与 `tools/thermal-check.sh` 同源；
 - **运行中的应用**：列出 uid ≥ 10000 的用户级进程（包名、PID、CPU、内存），标注系统应用与停止风险，可单独停止；
+- **系统状态页**：CPU 占用与每核频率/温度（按超大核 / 大核 / 小核分组）、调频组、电池图形与充放电功率/容量/健康度、充电功率曲线（充电时每 3 秒采电压×电流）、掉电曲线（系统 BatteryStats 记录的电量变化）、屏幕亮度与系统统计的屏幕功耗；
 - **修正最高频功耗漏算**：荣耀 `power_profile` 把超大核最高档 4608MHz 的电流标成 0，模块在 `com.hihonor.powergenie` 进程里把 0 值兜底成相邻档电流。
 
 ## 异常发热自检（tools/thermal-check.sh）
@@ -52,11 +53,12 @@ su -c 'sh thermal-check.sh 10'   # 自定义采样窗口
 >
 > 阈值来自一次真实故障：某常驻 Node 代理服务的父进程退出后，孤儿进程在 syscall 自旋里空转 22 小时，单核 98%（内核态 59%），大核 84.1℃，电池 47℃。
 
-## 网页检查面板（web/）
+## 网页检查面板（server/）
 
-浏览器读不到 `/proc`，也拿不到电池温度，所以检查必须在能读系统节点的地方做。`web/` 是一个 Go 服务 + 单页前端：
+浏览器读不到 `/proc`，也拿不到电池温度，所以检查必须在能读系统节点的地方做。`server/` 是一个 C++17 服务（无第三方依赖）+ 单页前端，已内置在 APK 里，首次打开应用时部署到 `/data/local/tmp`：
 
 - 后端直接读 `/proc`、`/sys`，判定逻辑与 `tools/thermal-check.sh` 一致；
+- 同一个二进制同时提供检查接口和系统状态接口（`/api/status`），页面有「系统状态」入口；
 - 前端是原生 HTML/CSS/JS，白色主题，手机自适应；
 - 结果页带**一键复制日志**，方便贴到 issue 或发给别人；
 - 支持「每 30 秒自动刷新」，方便盯温度变化。
@@ -64,12 +66,14 @@ su -c 'sh thermal-check.sh 10'   # 自定义采样窗口
 ### 构建与运行
 
 ```sh
-cd web
-go build -o magicpower-check .
-su -c './magicpower-check -addr 127.0.0.1:8787'
+# 打 APK（C++ 服务 + 页面一起嵌进去）
+./build.sh
+
+# 只编服务（可选，交叉编译 aarch64）
+cd server && ./build.sh android "$ANDROID_NDK_HOME"
 ```
 
-然后手机浏览器打开 <http://127.0.0.1:8787>。采样窗口在页面里选（3 / 5 / 10 秒）。
+装好 APK 后服务会自动部署并启动；服务在跑时也可以直接用手机浏览器打开 <http://127.0.0.1:8787>。采样窗口在页面里选（3 / 5 / 10 秒）。
 
 | 参数 | 默认 | 说明 |
 |---|---|---|
@@ -110,7 +114,7 @@ su -c 'kill -9 <pid>'
 
 ## 安装
 
-1. 签名并安装 APK（本仓库只提供未签名产物）。安装后桌面会出现 **MagicPower** 图标，点开就是发热自检页。
+1. 安装 APK（GitHub Release 提供公用 debug 签名的 APK；自行构建的产物未签名，用你的 keystore 签）。安装后桌面会出现 **MagicPower** 图标，点开就是发热自检页。
 2. LSPosed → 模块 → 启用 MagicPower，作用域勾选 `com.hihonor.systemmanager` 和 `com.hihonor.powergenie`。
 3. 强行停止一次系统管家，再打开 设置 → 电池。
 
@@ -126,7 +130,7 @@ su -c 'kill -9 <pid>'
 ./build.sh
 ```
 
-产物在 `build/MagicPower-<version>-unsigned.apk`。构建依赖 `tools/android.jar`、`tools/libxposed-api.jar`、`tools/d8.jar`，这些大文件不入库，需要自行放置。
+产物在 `build/MagicPower-<version>-unsigned.apk`。构建依赖 `tools/android.jar`、`tools/libxposed-api.jar`、`tools/d8.jar`，以及 Android NDK（交叉编译 `server/` 的 C++ 服务，用 `ANDROID_NDK_HOME` 指定），这些大文件不入库，需要自行放置。
 
 ## 已知限制
 
@@ -134,7 +138,8 @@ su -c 'kill -9 <pid>'
 - 百分比是能量占比，和 W 的分母不同，数字不按比例对应；
 - 7 天列表实际查询范围是 7 天前 0 点到明天 0 点（8 个日历日）；
 - 充电时段仍计入；
-- 屏幕功耗是按小时能量和亮屏时长估算的，短时高负载会偏大。
+- 屏幕功耗是按小时能量和亮屏时长估算的，短时高负载会偏大；系统状态页的屏幕功耗同样是系统管家的小时级统计；
+- 充电功率是电池侧电压×电流，每 3 秒采一个点；掉电曲线来自系统 BatteryStats 记录的电量变化，不做本地插值。
 
 ## 免责
 
